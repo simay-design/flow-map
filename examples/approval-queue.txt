@@ -1,0 +1,49 @@
+title: Approval queue
+intro: Agents prepare work and a person decides. The map shows the first version, and what was left for later.
+
+# What the person sees
+## page signin | Sign in | One email and one password, nothing else.
+  button Sign in | to=queue
+
+## page queue | Queue | Everything that needs a decision, sorted by what stops if nobody answers. | note=There is no inbox view sorted by date. The newest item is rarely the most urgent one.
+  section Holds up work within a day | Late items come first, with what they are blocking.
+    component Row | Title, what stops, and when. | to=item
+  section Can wait | Nothing is blocked, oldest first.
+    component Row | to=item
+  section Decided | What was answered, newest first.
+    component Row | to=told
+  section Empty | Says what will show up here and why.
+  filter By agent | later | ask=Is this needed before a team has more than three agents?
+
+## page item | One item | Read and decide in the same place.
+  section If you do not answer | What stops, and when. Written by the agent.
+  section Why it needs you | What the agent was unsure about, or what cannot be undone.
+  section Draft | The full text that goes out, never a summary.
+  button Approve | id=approve | to=undo | note=Says what will happen: "Approve and send", "Approve and release".
+  button Edit | The draft becomes editable in place. | to=approve
+  button Decline | to=why
+  link Back to the queue | On a phone the list and the item are two steps. | to=queue
+
+# After the decision
+## dialog why | What should change? | A decline needs a reason, because the agent reads it before trying again.
+  button Decline | to=undo
+  link Cancel | to=item
+
+## toast undo | Undo, for six seconds | Nothing is saved until the time is over. If the page closes, the item is still waiting. | to=told
+  button Undo | to=item
+
+## page told | What the agent is told | The exact words the agent receives, so a person can check how a decision reads on the other side.
+  component Decision and reason
+  component Final draft | With a line that says it was changed, if it was.
+
+# What the agent sees | row=2
+## service submit | submit_for_approval | The agent hands over a finished draft. | to=queue
+  component Title, draft, reason | All three are required.
+  component What it blocks, and from when | Both or neither. A deadline has to name what it holds up.
+  external Send images | later | ask=Should a design item show the picture, or a link to Figma?
+
+## service check | check_decision | The agent asks what was decided. | to=told
+  component Waiting, approved or declined
+  component List of its last 20 items | For an agent that starts again and lost the id.
+
+## process missing | There is no approve tool | An agent cannot approve its own work. The database refuses it, not only the interface.

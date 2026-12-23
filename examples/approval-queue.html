@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approval queue</title>
+<style>
+:root{
+  --f:system-ui,-apple-system,"Segoe UI",sans-serif;
+  --bg:#F9F9F9; --surface:#FFFFFF; --fg:#252628; --muted:#5E6066; --line:#E3E4E6;
+  --accent:#2392B1; --lime:#C4EB27; --q:#C8322B; --q-bg:#FDECEA;
+  --canvas:#F2F3F4; --dot:#D5D7DB; --frame:#FFFFFF; --frame-line:#DADCE0;
+  --tree:#8E9198; --nav:#17783F; --qbadge:#C8322B; --sel:#252628; --dim:.22;
+  --ink-on:#1E1F22;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#1E1F21; --surface:#2A2B2E; --fg:#F2F2F2; --muted:#A9ABB0; --line:#3A3B3F;
+  --accent:#79C2D6; --q:#FF8A80; --q-bg:#3A2422;
+  --canvas:#18191B; --dot:#2E3033; --frame:#222326; --frame-line:#36383C;
+  --tree:#73767D; --nav:#4CCB83; --sel:#F2F2F2; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#1E1F21; --surface:#2A2B2E; --fg:#F2F2F2; --muted:#A9ABB0; --line:#3A3B3F;
+  --accent:#79C2D6; --q:#FF8A80; --q-bg:#3A2422;
+  --canvas:#18191B; --dot:#2E3033; --frame:#222326; --frame-line:#36383C;
+  --tree:#73767D; --nav:#4CCB83; --sel:#F2F2F2; color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:400 15px/1.55 var(--f)}
+.wrap{max-width:1360px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--f);text-wrap:balance;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(30px,4.6vw,46px);line-height:1.08;font-weight:600}
+h2{font-size:clamp(22px,3vw,28px);line-height:1.2;font-weight:600}
+h3{font-size:18px;font-weight:600}
+p{margin:0;max-width:72ch;text-wrap:pretty}
+a{color:var(--accent)}
+.eyebrow{font:600 12px/1 var(--f);color:var(--muted)}
+header.top{padding-block:36px 20px;display:grid;gap:14px}
+.lead{font-size:17px;color:var(--muted)}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:6px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;display:grid;gap:8px;align-content:start;min-width:0}
+.box b{font-weight:600}
+.box ol,.box ul{margin:0;padding-left:20px;display:grid;gap:4px}
+.box .now{font-weight:600}
+.stats{display:flex;flex-wrap:wrap;gap:8px 18px;font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+.stats b{color:var(--fg);font-size:20px;font-weight:600;margin-right:4px}
+section.s{padding-block:28px;border-top:1px solid var(--line);display:grid;gap:14px}
+
+/* Map */
+.boardwrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;align-items:stretch}
+@media (max-width:900px){.boardwrap{grid-template-columns:minmax(0,1fr)}}
+.board{position:relative;height:min(78vh,820px);min-height:420px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--canvas);
+  background-image:radial-gradient(var(--dot) 1.1px,transparent 1.2px);background-size:20px 20px}
+.board svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.board svg.drag{cursor:grabbing}
+.tools{position:absolute;left:10px;top:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.tools > *{pointer-events:auto}
+.tb{all:unset;cursor:pointer;font:500 13px/1 var(--f);padding:8px 11px;border-radius:9px;background:var(--surface);color:var(--fg);border:1px solid var(--line);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.tb[aria-pressed="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tools .tb{pointer-events:auto}
+.tb:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.search{font:400 13px/1 var(--f);padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--fg);width:170px}
+.search:focus{outline:2px solid var(--accent);outline-offset:1px}
+.hint{position:absolute;left:10px;bottom:10px;font-size:12px;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:5px 9px;pointer-events:none}
+.panel{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:16px;display:grid;gap:12px;align-content:start;overflow:auto;max-height:min(78vh,820px);min-width:0}
+@media (max-width:900px){.panel{max-height:none}}
+.chip{display:inline-flex;align-items:center;gap:7px;font:600 12px/1 var(--f);letter-spacing:.02em;color:var(--muted)}
+.chip i{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25)}
+.crumb{font-size:12.5px;color:var(--muted)}
+.panel h3{font-size:20px}
+.panel .en{font-size:13px;color:var(--muted)}
+.panel .en code{font:500 12.5px/1.3 ui-monospace,Menlo,monospace;background:var(--bg);padding:1px 5px;border-radius:5px;color:var(--fg)}
+.flag{font-size:13.5px;border-radius:10px;padding:9px 11px}
+.flag.q{background:var(--q-bg);color:var(--fg);border:1px solid color-mix(in srgb,var(--q) 40%,transparent)}
+.flag.q b{color:var(--q)}
+.flag.later{border:1.5px dashed var(--tree);color:var(--fg)}
+.flag.note{background:#FFF3A6;color:#1E1F22}
+.plist{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.plist button{all:unset;box-sizing:border-box;cursor:pointer;display:block;width:100%;font-size:13.5px;line-height:1.35;padding:6px 8px;border-radius:8px;border:1px solid var(--line)}
+.plist button:hover{background:var(--bg)}
+.plist button:focus-visible{outline:2px solid var(--accent)}
+.plist small{display:block;color:var(--muted);font-size:12px}
+.ptitle{font:600 12px/1 var(--f);color:var(--muted)}
+.ptitle.nav{color:var(--nav)}
+
+/* Shapes */
+.n text{font-family:var(--f);fill:var(--ink-on);pointer-events:none}
+.n .sh{stroke-width:1.2}
+.n{cursor:pointer}
+.n.later .sh{stroke-dasharray:6 4;stroke-width:1.6}
+.n.sel .sh{stroke:var(--sel);stroke-width:3}
+.n.hit .sh{stroke:var(--accent);stroke-width:3}
+.n.rel .sh{stroke:var(--nav);stroke-width:2.6}
+svg.focus .n:not(.sel):not(.rel):not(.selk){opacity:var(--dim)}
+svg.focus .tree{opacity:.35}
+.tree{fill:none;stroke:var(--tree);stroke-width:1.3}
+.navl{fill:none;stroke:var(--nav);stroke-width:2;stroke-dasharray:7 5;opacity:0;pointer-events:none}
+.navl.on{opacity:1}
+.navl.all{opacity:.55}
+.grp rect.fr{fill:var(--frame);stroke:var(--frame-line);stroke-width:1.2}
+.grp text.gt{font:600 26px var(--f);fill:var(--fg)}
+.grp text.gs{font:500 14px var(--f);fill:var(--muted)}
+.qb circle{fill:var(--qbadge,#C8322B)}
+.qb text{fill:#FFFFFF;font:700 13px var(--f);pointer-events:none}
+.lg text{font-family:var(--f);fill:var(--fg)}
+.lg text.ink{fill:var(--ink-on)}
+.lg .qb text{fill:#FFFFFF}
+
+/* Page graph */
+.navgraph{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--canvas)}
+.navgraph svg{display:block;min-width:980px;width:100%;height:auto}
+.gn{cursor:pointer}
+.gn.later path{stroke-dasharray:6 4}
+.fr.later{stroke-dasharray:10 6}
+.gn text{font:600 13px var(--f);fill:#1E1F22;pointer-events:none}
+.gn text.sub{font:500 11px var(--f);fill:#3A3B3F}
+.ge{fill:none;stroke:var(--nav);stroke-width:1.6;stroke-dasharray:6 4;opacity:.45}
+svg.gfocus .ge{opacity:.07}
+svg.gfocus .ge.on{opacity:1;stroke-width:2.4}
+svg.gfocus .gn:not(.on){opacity:.3}
+.gl text{font:600 13px var(--f);fill:var(--muted)}
+
+/* Table */
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:13.5px}
+th,td{text-align:left;vertical-align:top;padding:8px 11px;border-bottom:1px solid var(--line)}
+th{font-size:12px;color:var(--muted);background:var(--bg);position:sticky;top:0}
+tr.pg td{background:var(--bg);font-weight:600}
+td .ty{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;white-space:nowrap}
+td .ty i{width:10px;height:10px;border-radius:2px;display:inline-block;border:1px solid rgba(0,0,0,.25)}
+.sel-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select{font:500 14px var(--f);padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+
+/* Text version */
+.outline{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}
+.ocol{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:8px;align-content:start;min-width:0}
+.ocol h3{display:flex;gap:8px;align-items:center}
+.ocol h3 i{width:12px;height:12px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.25)}
+.ocol p.d{color:var(--muted);font-size:14px}
+.ocol ul{margin:0;padding-left:18px;display:grid;gap:3px;font-size:14px}
+.ocol ul ul{margin-top:3px}
+.ocol .k{color:var(--muted);font-size:12px}
+.ocol .to{color:var(--nav);font-size:12.5px;font-weight:500}
+.ocol .lt{font-size:11.5px;border:1px dashed var(--tree);border-radius:99px;padding:0 6px;margin-left:4px;white-space:nowrap}
+.ocol .qq{font-size:11.5px;color:#fff;background:var(--qbadge,#C8322B);border-radius:99px;padding:0 6px;margin-left:4px}
+.qs{display:grid;gap:8px;margin:0;padding-left:20px}
+footer{padding-block:24px 48px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+<header class="top">
+  <h1>Approval queue</h1>
+  <p class="lead">Agents prepare work and a person decides. The map shows the first version, and what was left for later.</p>
+  <div class="stats" id="stats"></div>
+</header>
+
+<section class="s" id="map">
+  <div style="display:grid;gap:6px"><h2>The map</h2>
+  <p style="color:var(--muted)">Select anything to see what it is, how people get there and where it leads. Dashed green arrows go from one page to another.</p></div>
+  <div class="boardwrap">
+    <div class="board" id="board">
+      <svg id="svg" aria-label="Flow map"><defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--nav)"/></marker>
+      </defs><g id="vp"><g id="lgL"></g><g id="grL"></g><g id="trL"></g><g id="nvL"></g><g id="ndL"></g></g></svg>
+      <div class="tools">
+        <button class="tb" type="button" id="zin" aria-label="Zoom in">+</button>
+        <button class="tb" type="button" id="zout" aria-label="Zoom out">−</button>
+        <button class="tb" type="button" id="zfit">Fit</button>
+        <span id="jump" style="display:contents"></span>
+        <button class="tb" type="button" id="allnav" aria-pressed="false">All links</button>
+        <input class="search" id="q" type="search" placeholder="Search" aria-label="Search the map">
+      </div>
+      <div class="hint">Drag to move, Ctrl and scroll or pinch to zoom</div>
+    </div>
+    <aside class="panel" id="panel" aria-live="polite"></aside>
+  </div>
+</section>
+
+<section class="s" id="nav">
+  <div style="display:grid;gap:6px"><h2>Page to page</h2>
+  <p style="color:var(--muted)">Which page leads to which. Select one to see only its own links.</p></div>
+  <div class="navgraph"><svg id="gsvg" aria-label="Page to page graph"><defs>
+    <marker id="gah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--nav)"/></marker>
+  </defs></svg></div>
+  <div class="sel-row"><label for="tsel" class="eyebrow">From</label><select id="tsel"></select><span id="tcount" class="stats"></span></div>
+  <div class="tw" style="max-height:560px"><table id="ttab"><thead><tr><th>From</th><th>With</th><th>To</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="s" id="questions">
+  <h2>Open questions</h2>
+  <ol class="qs" id="qs"></ol>
+</section>
+
+<section class="s" id="text">
+  <div style="display:grid;gap:6px"><h2>Everything in text</h2>
+  <p style="color:var(--muted)">The same content without the drawing, for reading, searching and screen readers.</p></div>
+  <div class="outline" id="outline"></div>
+</section>
+
+</div>
+
+<script>
+(function(){
+var DATA={"meta": {"title": "Approval queue", "intro": "Agents prepare work and a person decides. The map shows the first version, and what was left for later."}, "groups": [{"id": "g1", "label": "What the person sees", "row": 1, "cols": ["signin", "queue", "item"]}, {"id": "g2", "label": "After the decision", "row": 1, "cols": ["why", "undo", "told"]}, {"id": "g3", "label": "What the agent sees", "row": 2, "cols": ["submit", "check", "missing"]}], "cols": [{"id": "signin", "group": "g1"}, {"id": "queue", "group": "g1"}, {"id": "item", "group": "g1"}, {"id": "why", "group": "g2"}, {"id": "undo", "group": "g2"}, {"id": "told", "group": "g2"}, {"id": "submit", "group": "g3"}, {"id": "check", "group": "g3"}, {"id": "missing", "group": "g3"}], "order": ["signin", "signin-1", "queue", "queue-1", "queue-2", "queue-3", "queue-4", "queue-5", "queue-6", "queue-7", "queue-8", "item", "item-1", "item-2", "item-3", "approve", "item-5", "item-6", "item-7", "why", "why-1", "why-2", "undo", "undo-1", "told", "told-1", "told-2", "submit", "submit-1", "submit-2", "submit-3", "check", "check-1", "check-2", "missing"], "nodes": {"signin": {"id": "signin", "t": "P", "l": "Sign in", "d": "One email and one password, nothing else.", "note": "", "ask": "", "later": false, "to": [], "kids": ["signin-1"], "p": null, "depth": 0, "col": "signin", "line": 5}, "signin-1": {"id": "signin-1", "t": "B", "l": "Sign in", "d": "", "note": "", "ask": "", "later": false, "to": ["queue"], "kids": [], "p": "signin", "depth": 1, "col": "signin", "line": 6}, "queue": {"id": "queue", "t": "P", "l": "Queue", "d": "Everything that needs a decision, sorted by what stops if nobody answers.", "note": "There is no inbox view sorted by date. The newest item is rarely the most urgent one.", "ask": "", "later": false, "to": [], "kids": ["queue-1", "queue-3", "queue-5", "queue-7", "queue-8"], "p": null, "depth": 0, "col": "queue", "line": 8}, "queue-1": {"id": "queue-1", "t": "S", "l": "Holds up work within a day", "d": "Late items come first, with what they are blocking.", "note": "", "ask": "", "later": false, "to": [], "kids": ["queue-2"], "p": "queue", "depth": 1, "col": "queue", "line": 9}, "queue-2": {"id": "queue-2", "t": "C", "l": "Row", "d": "Title, what stops, and when.", "note": "", "ask": "", "later": false, "to": ["item"], "kids": [], "p": "queue-1", "depth": 2, "col": "queue", "line": 10}, "queue-3": {"id": "queue-3", "t": "S", "l": "Can wait", "d": "Nothing is blocked, oldest first.", "note": "", "ask": "", "later": false, "to": [], "kids": ["queue-4"], "p": "queue", "depth": 1, "col": "queue", "line": 11}, "queue-4": {"id": "queue-4", "t": "C", "l": "Row", "d": "", "note": "", "ask": "", "later": false, "to": ["item"], "kids": [], "p": "queue-3", "depth": 2, "col": "queue", "line": 12}, "queue-5": {"id": "queue-5", "t": "S", "l": "Decided", "d": "What was answered, newest first.", "note": "", "ask": "", "later": false, "to": [], "kids": ["queue-6"], "p": "queue", "depth": 1, "col": "queue", "line": 13}, "queue-6": {"id": "queue-6", "t": "C", "l": "Row", "d": "", "note": "", "ask": "", "later": false, "to": ["told"], "kids": [], "p": "queue-5", "depth": 2, "col": "queue", "line": 14}, "queue-7": {"id": "queue-7", "t": "S", "l": "Empty", "d": "Says what will show up here and why.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "queue", "depth": 1, "col": "queue", "line": 15}, "queue-8": {"id": "queue-8", "t": "F", "l": "By agent", "d": "", "note": "", "ask": "Is this needed before a team has more than three agents?", "later": true, "to": [], "kids": [], "p": "queue", "depth": 1, "col": "queue", "line": 16}, "item": {"id": "item", "t": "P", "l": "One item", "d": "Read and decide in the same place.", "note": "", "ask": "", "later": false, "to": [], "kids": ["item-1", "item-2", "item-3", "approve", "item-5", "item-6", "item-7"], "p": null, "depth": 0, "col": "item", "line": 18}, "item-1": {"id": "item-1", "t": "S", "l": "If you do not answer", "d": "What stops, and when. Written by the agent.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 19}, "item-2": {"id": "item-2", "t": "S", "l": "Why it needs you", "d": "What the agent was unsure about, or what cannot be undone.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 20}, "item-3": {"id": "item-3", "t": "S", "l": "Draft", "d": "The full text that goes out, never a summary.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 21}, "approve": {"id": "approve", "t": "B", "l": "Approve", "d": "", "note": "Says what will happen: \"Approve and send\", \"Approve and release\".", "ask": "", "later": false, "to": ["undo"], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 22}, "item-5": {"id": "item-5", "t": "B", "l": "Edit", "d": "The draft becomes editable in place.", "note": "", "ask": "", "later": false, "to": ["approve"], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 23}, "item-6": {"id": "item-6", "t": "B", "l": "Decline", "d": "", "note": "", "ask": "", "later": false, "to": ["why"], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 24}, "item-7": {"id": "item-7", "t": "T", "l": "Back to the queue", "d": "On a phone the list and the item are two steps.", "note": "", "ask": "", "later": false, "to": ["queue"], "kids": [], "p": "item", "depth": 1, "col": "item", "line": 25}, "why": {"id": "why", "t": "PU", "l": "What should change?", "d": "A decline needs a reason, because the agent reads it before trying again.", "note": "", "ask": "", "later": false, "to": [], "kids": ["why-1", "why-2"], "p": null, "depth": 0, "col": "why", "line": 28}, "why-1": {"id": "why-1", "t": "B", "l": "Decline", "d": "", "note": "", "ask": "", "later": false, "to": ["undo"], "kids": [], "p": "why", "depth": 1, "col": "why", "line": 29}, "why-2": {"id": "why-2", "t": "T", "l": "Cancel", "d": "", "note": "", "ask": "", "later": false, "to": ["item"], "kids": [], "p": "why", "depth": 1, "col": "why", "line": 30}, "undo": {"id": "undo", "t": "TO", "l": "Undo, for six seconds", "d": "Nothing is saved until the time is over. If the page closes, the item is still waiting.", "note": "", "ask": "", "later": false, "to": ["told"], "kids": ["undo-1"], "p": null, "depth": 0, "col": "undo", "line": 32}, "undo-1": {"id": "undo-1", "t": "B", "l": "Undo", "d": "", "note": "", "ask": "", "later": false, "to": ["item"], "kids": [], "p": "undo", "depth": 1, "col": "undo", "line": 33}, "told": {"id": "told", "t": "P", "l": "What the agent is told", "d": "The exact words the agent receives, so a person can check how a decision reads on the other side.", "note": "", "ask": "", "later": false, "to": [], "kids": ["told-1", "told-2"], "p": null, "depth": 0, "col": "told", "line": 35}, "told-1": {"id": "told-1", "t": "C", "l": "Decision and reason", "d": "", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "told", "depth": 1, "col": "told", "line": 36}, "told-2": {"id": "told-2", "t": "C", "l": "Final draft", "d": "With a line that says it was changed, if it was.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "told", "depth": 1, "col": "told", "line": 37}, "submit": {"id": "submit", "t": "I", "l": "submit_for_approval", "d": "The agent hands over a finished draft.", "note": "", "ask": "", "later": false, "to": ["queue"], "kids": ["submit-1", "submit-2", "submit-3"], "p": null, "depth": 0, "col": "submit", "line": 40}, "submit-1": {"id": "submit-1", "t": "C", "l": "Title, draft, reason", "d": "All three are required.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "submit", "depth": 1, "col": "submit", "line": 41}, "submit-2": {"id": "submit-2", "t": "C", "l": "What it blocks, and from when", "d": "Both or neither. A deadline has to name what it holds up.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "submit", "depth": 1, "col": "submit", "line": 42}, "submit-3": {"id": "submit-3", "t": "X", "l": "Send images", "d": "", "note": "", "ask": "Should a design item show the picture, or a link to Figma?", "later": true, "to": [], "kids": [], "p": "submit", "depth": 1, "col": "submit", "line": 43}, "check": {"id": "check", "t": "I", "l": "check_decision", "d": "The agent asks what was decided.", "note": "", "ask": "", "later": false, "to": ["told"], "kids": ["check-1", "check-2"], "p": null, "depth": 0, "col": "check", "line": 45}, "check-1": {"id": "check-1", "t": "C", "l": "Waiting, approved or declined", "d": "", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "check", "depth": 1, "col": "check", "line": 46}, "check-2": {"id": "check-2", "t": "C", "l": "List of its last 20 items", "d": "For an agent that starts again and lost the id.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": "check", "depth": 1, "col": "check", "line": 47}, "missing": {"id": "missing", "t": "PR", "l": "There is no approve tool", "d": "An agent cannot approve its own work. The database refuses it, not only the interface.", "note": "", "ask": "", "later": false, "to": [], "kids": [], "p": null, "depth": 0, "col": "missing", "line": 49}}};
+var N=DATA.nodes, ORDER=DATA.order;
+var TYPE={
+ P:{n:"Page",f:"#FFE07A",s:"#C9A21C"}, S:{n:"Section",f:"#FFC48C",s:"#D9853A"},
+ B:{n:"Button",f:"#8EDBA9",s:"#2E9E5B"}, T:{n:"Link",f:"#E6F7EC",s:"#2E9E5B"},
+ C:{n:"Component",f:"#CDB9F5",s:"#7E5BD0"}, F:{n:"Filter",f:"#F8AFCB",s:"#C9558A"},
+ D:{n:"Select",f:"#A6CDF6",s:"#3C82C9"}, TB:{n:"Tabs",f:"#84D8D1",s:"#2A9C93"},
+ TO:{n:"Toast",f:"#FFFFFF",s:"#A3A6AC"}, PU:{n:"Dialog",f:"#FFAE73",s:"#D46F22"},
+ I:{n:"Service",f:"#FFFFFF",s:"#7B7E85"}, PR:{n:"Process",f:"#F39BC4",s:"#C2468A"},
+ X:{n:"External page",f:"#D7DADF",s:"#8A8D93"}
+};
+var SVGNS="http://www.w3.org/2000/svg";
+function el(tag,attrs,parent){var e=document.createElementNS(SVGNS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);if(parent)parent.appendChild(e);return e;}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+var cv=document.createElement("canvas").getContext("2d");
+function wrap(text,maxW,font){cv.font=font;var words=String(text).split(/\s+/),lines=[],cur="";
+ words.forEach(function(w){var t=cur?cur+" "+w:w;if(cv.measureText(t).width>maxW&&cur){lines.push(cur);cur=w;}else cur=t;});if(cur)lines.push(cur);return lines;}
+function colOf(id){return N[id].col;}
+function pageOf(id){return N[colOf(id)];}
+function pathOf(id){var a=[],x=N[id];while(x){a.unshift(x.l);x=x.p?N[x.p]:null;}return a;}
+function groupOfCol(c){for(var i=0;i<DATA.groups.length;i++)if(DATA.groups[i].cols.indexOf(c)>=0)return DATA.groups[i];}
+function descendants(id){var out=[id];N[id].kids.forEach(function(k){out=out.concat(descendants(k));});return out;}
+
+/* who links here */
+var IN={};ORDER.forEach(function(id){N[id].to.forEach(function(t){(IN[t]=IN[t]||[]).push(id);});});
+var EDGES=[];ORDER.forEach(function(id){N[id].to.forEach(function(t){EDGES.push([id,t]);});});
+
+/* numbers */
+(function(){var c={P:0,S:0,el:0,q:0,later:0};ORDER.forEach(function(id){var n=N[id];if(n.depth===0&&(n.t==="P"))c.P++;else if(n.depth===0&&n.t==="S")c.S++;else c.el++;if(n.ask)c.q++;if(n.later)c.later++;});
+ var st=document.getElementById("stats");
+ st.innerHTML="<span><b>"+c.P+"</b>pages</span>"+(c.S?"<span><b>"+c.S+"</b>sections</span>":"")+"<span><b>"+c.el+"</b>items</span><span><b>"+EDGES.length+"</b>links</span><span><b>"+c.q+"</b>open questions</span><span><b>"+c.later+"</b>for later</span>";})();
+
+/* ---------- Map layout ---------- */
+var COLW=244,IND=18,GAPX=40,GAPY=7,FPAD=28,FTOP=70,RGAP=90,LH=16.5;
+var BOX={};
+function fontFor(n){return n.depth===0?"600 15px "+getComputedStyle(document.body).fontFamily:(n.t==="S"?"600 13px ":"500 12.5px ")+getComputedStyle(document.body).fontFamily;}
+function padFor(t,h){return {P:14,S:12,B:20,T:12,C:22,F:30,D:16,TB:12,TO:12,PU:12,I:30,PR:24,X:14}[t];}
+function shapePath(t,w,h){
+ var r;switch(t){
+ case "P": case "X": return "M0 0H"+w+"V"+h+"H0Z";
+ case "S": r=12;return rr(w,h,r);
+ case "B": r=10;return "M"+r+" 0H"+(w-r)+"L"+w+" "+h/2+"L"+(w-r)+" "+h+"H"+r+"L0 "+h/2+"Z";
+ case "T": return rr(w,h,6);
+ case "C": r=12;return "M"+r+" 0H"+w+"L"+(w-r)+" "+h+"H0Z";
+ case "F": case "I": r=Math.min(26,h/2+6);return "M0 "+h/2+"L"+r+" 0H"+(w-r)+"L"+w+" "+h/2+"L"+(w-r)+" "+h+"H"+r+"Z";
+ case "D": return rr(w,h,h/2);
+ case "TB": return rr(w,h,3);
+ case "TO": return rr(w,h,10);
+ case "PU": r=16;return "M0 0H"+(w-r)+"L"+w+" "+h/2+"L"+(w-r)+" "+h+"H0Z";
+ case "PR": return "M"+w/2+" 0A"+w/2+" "+h/2+" 0 1 1 "+w/2+" "+h+"A"+w/2+" "+h/2+" 0 1 1 "+w/2+" 0Z";
+ }}
+function rr(w,h,r){r=Math.min(r,h/2,w/2);return "M"+r+" 0H"+(w-r)+"A"+r+" "+r+" 0 0 1 "+w+" "+r+"V"+(h-r)+"A"+r+" "+r+" 0 0 1 "+(w-r)+" "+h+"H"+r+"A"+r+" "+r+" 0 0 1 0 "+(h-r)+"V"+r+"A"+r+" "+r+" 0 0 1 "+r+" 0Z";}
+function drawShape(parent,t,x,y,w,h,label,font,extra){
+ var g=el("g",{transform:"translate("+x+","+y+")"},parent);
+ el("path",{d:shapePath(t,w,h),"class":"sh",style:"fill:"+TYPE[t].f+";stroke:"+TYPE[t].s},g);
+ var pad=padFor(t),lines=wrap(label,w-pad*2,font),ty=h/2-(lines.length-1)*LH/2+4.5;
+ lines.forEach(function(L,i){var tx=el("text",{x:t==="C"?w/2-2:w/2,y:ty+i*LH,"text-anchor":"middle",style:"font:"+font+(t==="T"?";fill:#1F6B3D":"")},g);tx.textContent=L;});
+ return g;}
+function measure(n,w){var pad=padFor(n.t),font=fontFor(n);var lines=wrap(n.l,w-pad*2,font);var minH=n.depth===0?46:(n.t==="PR"?44:(n.t==="F"||n.t==="I"?40:32));
+ var h=Math.max(minH,lines.length*LH+(n.t==="PR"||n.t==="F"||n.t==="I"?22:14));return h;}
+
+var svg=document.getElementById("svg"),vp=document.getElementById("vp");
+var L={lg:document.getElementById("lgL"),gr:document.getElementById("grL"),tr:document.getElementById("trL"),nd:document.getElementById("ndL"),nv:document.getElementById("nvL")};
+var GROUPBOX={};
+function layout(){
+ /* legend */
+ var lgW=270,lx=0,ly=0,lg=el("g",{"class":"lg"},L.lg);
+ var items=["P","S","B","T","C","F","D","TB","TO","PU","I","PR","X"];
+ var lgH=FTOP+items.length*44+190;
+ el("rect",{x:lx,y:ly,width:lgW,height:lgH,rx:16,style:"fill:var(--frame);stroke:var(--frame-line)"},lg);
+ var tt=el("text",{x:lx+FPAD,y:ly+44,style:"font:600 22px var(--f)"},lg);tt.textContent="Shapes";
+ items.forEach(function(t,i){var y=ly+FTOP+i*44;drawShape(lg,t,lx+FPAD,y,86,32,"",fontFor({depth:2,t:t}));
+   var tx=el("text",{x:lx+FPAD+100,y:y+21,style:"font:500 13.5px var(--f)"},lg);tx.textContent=TYPE[t].n;});
+ var y0=ly+FTOP+items.length*44+8;
+ el("path",{d:"M"+(lx+FPAD)+" "+(y0+12)+"H"+(lx+FPAD+86),"class":"tree"},lg);
+ el("text",{x:lx+FPAD+100,y:y0+16,style:"font:500 13.5px var(--f)"},lg).textContent="Is inside";
+ el("path",{d:"M"+(lx+FPAD)+" "+(y0+44)+"H"+(lx+FPAD+82),style:"fill:none;stroke:var(--nav);stroke-width:2;stroke-dasharray:7 5","marker-end":"url(#ah)"},lg);
+ el("text",{x:lx+FPAD+100,y:y0+48,style:"font:500 13.5px var(--f)"},lg).textContent="Leads to";
+ el("rect",{x:lx+FPAD,y:y0+64,width:86,height:28,rx:6,style:"fill:none;stroke:var(--tree);stroke-width:1.6;stroke-dasharray:6 4"},lg);
+ el("text",{x:lx+FPAD+100,y:y0+83,style:"font:500 13.5px var(--f)"},lg).textContent="For later";
+ var qb=el("g",{"class":"qb",transform:"translate("+(lx+FPAD+43)+","+(y0+118)+")"},lg);el("circle",{r:11},qb);el("text",{y:4.5,"text-anchor":"middle"},qb).textContent="?";
+ el("text",{x:lx+FPAD+100,y:y0+123,style:"font:500 13.5px var(--f)"},lg).textContent="Open question";
+ el("rect",{x:lx+FPAD+22,y:y0+142,width:42,height:30,style:"fill:#FFF3A6;stroke:#D8C55A"},lg);
+ el("text",{x:lx+FPAD+100,y:y0+162,style:"font:500 13.5px var(--f)"},lg).textContent="Note";
+
+ var rows={};DATA.groups.forEach(function(g){(rows[g.row]=rows[g.row]||[]).push(g);});
+ var rowKeys=Object.keys(rows).sort(function(a,b){return a-b;});
+ var gy=0;
+ rowKeys.forEach(function(rk,ri){
+  var gx=ri===0?lgW+60:0,rowH=ri===0?lgH:0,frames=[];
+  rows[rk].forEach(function(g){
+   var cx=gx+FPAD,maxY=0;
+   g.cols.forEach(function(cid){
+     var y=gy+FTOP;
+     (function place(id){var n=N[id],x=cx+n.depth*IND,w=COLW-n.depth*IND,h=measure(n,w);
+       BOX[id]={x:x,y:y,w:w,h:h};y+=h+GAPY;
+       if(n.note){var nl=wrap(n.note,w-36,"500 12px "+getComputedStyle(document.body).fontFamily);var nh=nl.length*15+18;BOX[id].note={x:x+12,y:y,w:w-12,h:nh,lines:nl};y+=nh+GAPY;}
+       n.kids.forEach(place);
+       if(n.depth===1&&n.kids.length)y+=6;})(cid);
+     maxY=Math.max(maxY,y);cx+=COLW+GAPX;});
+   var fw=cx-GAPX+FPAD-gx,fh=maxY-gy+FPAD;
+   GROUPBOX[g.id]={x:gx,y:gy,w:fw,h:fh};frames.push(g);
+   rowH=Math.max(rowH,fh);gx+=fw+60;});
+  gy+=rowH+RGAP;});
+ /* frames */
+ DATA.groups.forEach(function(g){var b=GROUPBOX[g.id],gg=el("g",{"class":"grp"},L.gr);
+  el("rect",{x:b.x,y:b.y,width:b.w,height:b.h,rx:18,"class":"fr"+(g.cols.every(function(c){return N[c].later;})?" later":"")},gg);
+  el("text",{x:b.x+FPAD,y:b.y+42,"class":"gt"},gg).textContent=g.label;
+  var np=g.cols.length;el("text",{x:b.x+b.w-FPAD,y:b.y+42,"class":"gs","text-anchor":"end"},gg).textContent=np+(np===1?" column":" columns");});
+ /* tree lines */
+ ORDER.forEach(function(id){var n=N[id];if(!n.p)return;var p=BOX[n.p],c=BOX[id];
+   var sx=p.x+9,sy=p.y+p.h;el("path",{d:"M"+sx+" "+sy+"V"+(c.y+c.h/2)+"H"+c.x,"class":"tree","data-c":id},L.tr);});
+ /* items */
+ ORDER.forEach(function(id){var n=N[id],b=BOX[id];
+   var g=drawShape(L.nd,n.t,b.x,b.y,b.w,b.h,n.l,fontFor(n));
+   g.setAttribute("class","n"+(n.later?" later":""));g.setAttribute("data-id",id);g.setAttribute("tabindex","0");g.setAttribute("role","button");
+   g.setAttribute("aria-label",TYPE[n.t].n+": "+n.l);
+   if(n.ask){var qb=el("g",{"class":"qb",transform:"translate("+(b.w-4)+",4)"},g);el("circle",{r:10},qb);el("text",{y:4.5,"text-anchor":"middle"},qb).textContent="?";}
+   if(b.note){var ng=el("g",{transform:"translate("+(b.note.x-b.x)+","+(b.note.y-b.y)+")"},g);
+     el("path",{d:"M0 0H"+b.note.w+"V"+(b.note.h-10)+"L"+(b.note.w-10)+" "+b.note.h+"H0Z",style:"fill:#FFF3A6;stroke:#D8C55A"},ng);
+     b.note.lines.forEach(function(Ln,i){var t=el("text",{x:10,y:18+i*15,style:"font:500 12px var(--f)"},ng);t.textContent=Ln;});}
+   NODE_EL[id]=g;});
+ /* link arrows */
+ EDGES.forEach(function(e,i){var a=BOX[e[0]],b=BOX[e[1]];var sx,tx,sy=a.y+a.h/2,ty=b.y+Math.min(b.h/2,20);
+   if(b.x>=a.x+a.w){sx=a.x+a.w;tx=b.x;}else if(b.x+b.w<=a.x){sx=a.x;tx=b.x+b.w;}else{sx=a.x+a.w;tx=b.x+b.w;}
+   var dx=Math.max(50,Math.abs(tx-sx)*.35),c1=sx+(sx===a.x?-dx:dx),c2=tx+(tx===b.x?-dx:dx);
+   if(sx===a.x+a.w&&tx===b.x+b.w){c1=sx+60;c2=tx+60;}
+   var p=el("path",{d:"M"+sx+" "+sy+"C"+c1+" "+sy+" "+c2+" "+ty+" "+tx+" "+ty,"class":"navl","marker-end":"url(#ah)"},L.nv);
+   p.setAttribute("data-f",e[0]);p.setAttribute("data-t",e[1]);EDGE_EL.push(p);});
+}
+var NODE_EL={},EDGE_EL=[];
+
+/* ---------- View ---------- */
+var V={x:0,y:0,k:.7};
+function apply(){vp.setAttribute("transform","translate("+V.x+","+V.y+") scale("+V.k+")");}
+function bbox(){var b=vp.getBBox();return b;}
+function fitTo(b,pad){var r=svg.getBoundingClientRect();pad=pad||30;var tb=document.querySelector(".tools"),hn=document.querySelector(".hint");var top=(tb?tb.getBoundingClientRect().bottom-r.top:40)+10,bot=(hn?r.bottom-hn.getBoundingClientRect().top:0)+6;var ah=Math.max(80,r.height-top-bot);var k=Math.min((r.width-pad*2)/b.width,(ah-pad*2)/b.height);k=Math.max(.04,Math.min(1.6,k));
+ V.k=k;V.x=(r.width-b.width*k)/2-b.x*k;V.y=top+(ah-b.height*k)/2-b.y*k;apply();}
+function zoomAt(f,cx,cy){var k=Math.max(.04,Math.min(2.4,V.k*f));V.x=cx-(cx-V.x)*(k/V.k);V.y=cy-(cy-V.y)*(k/V.k);V.k=k;apply();}
+function centerOn(id){var b=BOX[id],r=svg.getBoundingClientRect();if(V.k<.75)V.k=.85;V.x=r.width/2-(b.x+b.w/2)*V.k;V.y=r.height/2-(b.y+b.h/2)*V.k;apply();}
+document.getElementById("zin").onclick=function(){var r=svg.getBoundingClientRect();zoomAt(1.25,r.width/2,r.height/2);};
+document.getElementById("zout").onclick=function(){var r=svg.getBoundingClientRect();zoomAt(.8,r.width/2,r.height/2);};
+document.getElementById("zfit").onclick=function(){fitTo(bbox());};
+var pts={},drag=null,moved=false;
+svg.addEventListener("pointerdown",function(e){svg.setPointerCapture(e.pointerId);pts[e.pointerId]={x:e.clientX,y:e.clientY};moved=false;
+ if(Object.keys(pts).length===1)drag={x:e.clientX,y:e.clientY,vx:V.x,vy:V.y};svg.classList.add("drag");});
+svg.addEventListener("pointermove",function(e){if(!pts[e.pointerId])return;var ids=Object.keys(pts);
+ if(ids.length===2){var o=ids.map(function(i){return pts[i];});var d0=Math.hypot(o[0].x-o[1].x,o[0].y-o[1].y);pts[e.pointerId]={x:e.clientX,y:e.clientY};
+   var o2=ids.map(function(i){return pts[i];});var d1=Math.hypot(o2[0].x-o2[1].x,o2[0].y-o2[1].y);var r=svg.getBoundingClientRect();
+   if(d0>0)zoomAt(d1/d0,(o2[0].x+o2[1].x)/2-r.left,(o2[0].y+o2[1].y)/2-r.top);moved=true;drag=null;return;}
+ pts[e.pointerId]={x:e.clientX,y:e.clientY};
+ if(drag){var dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.abs(dx)+Math.abs(dy)>4)moved=true;V.x=drag.vx+dx;V.y=drag.vy+dy;apply();}});
+function up(e){delete pts[e.pointerId];if(!Object.keys(pts).length){drag=null;svg.classList.remove("drag");}}
+svg.addEventListener("pointerup",function(e){var wasMoved=moved;up(e);if(!wasMoved){var t=document.elementFromPoint(e.clientX,e.clientY);var g=t&&t.closest?t.closest(".n"):null;if(g)select(g.getAttribute("data-id"),false);else clearSel();}});
+svg.addEventListener("pointercancel",up);
+svg.addEventListener("wheel",function(e){e.preventDefault();var r=svg.getBoundingClientRect();
+ if(e.ctrlKey||e.metaKey){zoomAt(Math.exp(-e.deltaY*.0025),e.clientX-r.left,e.clientY-r.top);}else{V.x-=e.deltaX;V.y-=e.deltaY;apply();}},{passive:false});
+svg.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){var g=e.target.closest&&e.target.closest(".n");if(g){e.preventDefault();select(g.getAttribute("data-id"),true);}}});
+
+/* ---------- Selection ---------- */
+var allOn=false,SEL=null;
+function clearSel(){SEL=null;svg.classList.remove("focus");Object.keys(NODE_EL).forEach(function(k){NODE_EL[k].classList.remove("sel","rel","selk");});
+ EDGE_EL.forEach(function(p){p.classList.remove("on");});renderPanel(null);}
+function select(id,center){SEL=id;var set=descendants(id),inset={};set.forEach(function(x){inset[x]=1;});
+ Object.keys(NODE_EL).forEach(function(k){NODE_EL[k].classList.remove("sel","rel","selk");});
+ NODE_EL[id].classList.add("sel");if(N[id].depth===0)set.forEach(function(x){NODE_EL[x].classList.add("selk");});
+ EDGE_EL.forEach(function(p){var f=p.getAttribute("data-f"),t=p.getAttribute("data-t");var on=!!(inset[f]||inset[t]);p.classList.toggle("on",on);
+   if(on){NODE_EL[f].classList.add("rel");NODE_EL[t].classList.add("rel");}});
+ NODE_EL[id].classList.remove("rel");svg.classList.add("focus");
+ if(center)centerOn(id);renderPanel(id);}
+document.getElementById("allnav").onclick=function(){allOn=!allOn;this.setAttribute("aria-pressed",allOn);EDGE_EL.forEach(function(p){p.classList.toggle("all",allOn);});};
+function sw(t){return '<i style="background:'+TYPE[t].f+';border-color:'+TYPE[t].s+'"></i>';}
+function linkBtn(id,sub){var n=N[id];return '<li><button type="button" data-go="'+id+'">'+esc(n.l)+'<small>'+esc(sub)+'</small></button></li>';}
+function renderPanel(id){var P=document.getElementById("panel");
+ if(!id){P.innerHTML='<span class="ptitle">Details</span><p style="color:var(--muted)">Select something on the map.</p>';return;}
+ var n=N[id],h="";
+ h+='<span class="chip">'+sw(n.t)+TYPE[n.t].n+'</span>';
+ h+='<span class="crumb">'+esc((groupOfCol(n.col)||{}).label+" › "+pathOf(id).slice(0,-1).join(" › "))+'</span>';
+ h+='<h3>'+esc(n.l)+'</h3>';
+ if(n.d)h+='<p>'+esc(n.d)+'</p>';
+ if(n.later)h+='<div class="flag later"><b>For later.</b> Not in the first version.</div>';
+ if(n.ask)h+='<div class="flag q"><b>Open question.</b> '+esc(n.ask)+'</div>';
+ if(n.note)h+='<div class="flag note"><b>Note.</b> '+esc(n.note)+'</div>';
+ var outs=[],ins=[];var set=n.depth===0?descendants(id):[id];
+ set.forEach(function(x){N[x].to.forEach(function(t){outs.push([x,t]);});(IN[x]||[]).forEach(function(f){if(set.indexOf(f)<0)ins.push([f,x]);});});
+ if(outs.length){h+='<span class="ptitle nav">Leads to ('+outs.length+')</span><ul class="plist">';outs.forEach(function(e){var via=e[0]===id?"":"With "+N[e[0]].l+", to ";h+=linkBtn(e[1],via+pageOf(e[1]).l);});h+='</ul>';}
+ if(ins.length){h+='<span class="ptitle nav">Reached from ('+ins.length+')</span><ul class="plist">';ins.forEach(function(e){h+=linkBtn(e[0],pageOf(e[0]).l+(e[1]===id?"":", to "+N[e[1]].l));});h+='</ul>';}
+ if(n.kids.length){h+='<span class="ptitle">Contains ('+n.kids.length+')</span><ul class="plist">';n.kids.forEach(function(k){h+=linkBtn(k,TYPE[N[k].t].n);});h+='</ul>';}
+ if(n.p)h+='<span class="ptitle">Inside</span><ul class="plist">'+linkBtn(n.p,TYPE[N[n.p].t].n)+'</ul>';
+ P.innerHTML=h;
+ P.querySelectorAll("[data-go]").forEach(function(b){b.onclick=function(){select(b.getAttribute("data-go"),true);};});}
+
+/* search */
+var q=document.getElementById("q"),hits=[],hi=0;
+q.addEventListener("input",function(){var s=q.value.trim().toLocaleLowerCase();hits=[];hi=0;
+ Object.keys(NODE_EL).forEach(function(k){var n=N[k];var m=s&&(n.l+" "+n.d+" "+n.note).toLocaleLowerCase().indexOf(s)>=0;NODE_EL[k].classList.toggle("hit",!!m);if(m)hits.push(k);});
+ hits.sort(function(a,b){return (N[b].l.toLocaleLowerCase().indexOf(s)>=0)-(N[a].l.toLocaleLowerCase().indexOf(s)>=0);});});
+q.addEventListener("keydown",function(e){if(e.key==="Enter"&&hits.length){e.preventDefault();select(hits[hi%hits.length],true);hi++;}});
+
+/* jump to group */
+var jump=document.getElementById("jump");
+function goGroup(id){var x=GROUPBOX[id];fitTo({x:x.x,y:x.y,width:x.w,height:x.h},20);}
+if(window.innerWidth<700){var js=document.createElement("select");js.className="tb";js.setAttribute("aria-label","Go to group");js.innerHTML='<option value="">Go to group</option>'+DATA.groups.map(function(g){return '<option value="'+g.id+'">'+esc(g.label)+'</option>';}).join("");js.style.maxWidth="11em";js.onchange=function(){if(js.value)goGroup(js.value);js.value="";};jump.appendChild(js);}
+else DATA.groups.forEach(function(g){var b=document.createElement("button");b.type="button";b.className="tb";b.textContent=g.label;b.onclick=function(){goGroup(g.id);};jump.appendChild(b);});
+
+/* ---------- Page graph ---------- */
+function navGraph(){var g=document.getElementById("gsvg");var NW=150,NH=48,GX=34,GY=160,PADX=30,PADY=150;
+ var rows={};DATA.groups.forEach(function(gr){(rows[gr.row]=rows[gr.row]||[]).push(gr);});
+ var pos={},y=PADY,maxW=0,labels=[];
+ Object.keys(rows).sort(function(a,b){return a-b;}).forEach(function(rk){var x=PADX;rows[rk].forEach(function(gr){labels.push({x:x,y:y-112,t:gr.label});
+   gr.cols.forEach(function(c){pos[c]={x:x,y:y};x+=NW+GX;});x+=26;});maxW=Math.max(maxW,x);y+=NH+GY;});
+ var H=y-GY+NH+20,W=maxW+PADX;g.setAttribute("viewBox","0 0 "+W+" "+H);
+ var pe={};EDGES.forEach(function(e){var a=colOf(e[0]),b=colOf(e[1]);if(a===b)return;pe[a+">"+b]=[a,b];});
+ var gl=el("g",{"class":"gl"},g);labels.forEach(function(L){el("text",{x:L.x,y:L.y},gl).textContent=L.t;});
+ var eg=el("g",{},g),ng=el("g",{},g),GE=[];
+ Object.keys(pe).forEach(function(k){var a=pos[pe[k][0]],b=pos[pe[k][1]];var ax=a.x+NW/2,ay=a.y+NH/2,bx=b.x+NW/2,by=b.y+NH/2,d;
+   if(Math.abs(ay-by)<1){var up=bx>ax?-1:1,sy=ay+up*NH/2,ty=by+up*NH/2,lift=Math.min(64,22+Math.abs(bx-ax)*.08);d="M"+ax+" "+sy+"C"+ax+" "+(sy+up*lift)+" "+bx+" "+(ty+up*lift)+" "+bx+" "+ty;}
+   else{var s=by>ay?1:-1;var sy2=ay+s*NH/2,ty2=by-s*NH/2;d="M"+ax+" "+sy2+"C"+ax+" "+(sy2+s*50)+" "+bx+" "+(ty2-s*50)+" "+bx+" "+ty2;}
+   var p=el("path",{d:d,"class":"ge","marker-end":"url(#gah)"},eg);p.setAttribute("data-a",pe[k][0]);p.setAttribute("data-b",pe[k][1]);GE.push(p);});
+ DATA.cols.forEach(function(c){var p=pos[c.id],n=N[c.id];var gg=el("g",{"class":"gn"+(n.later?" later":""),transform:"translate("+p.x+","+p.y+")",tabindex:"0",role:"button","aria-label":n.l},ng);
+   el("path",{d:shapePath(n.t==="S"?"S":n.t,NW,NH),style:"fill:"+TYPE[n.t].f+";stroke:"+TYPE[n.t].s},gg);
+   var lines=wrap(n.l,NW-18,"600 13px "+getComputedStyle(document.body).fontFamily).slice(0,2);
+   var sub="";var tot=lines.length+(sub?1:0),y0=NH/2-(tot-1)*7.5+4.5;
+   lines.forEach(function(L,i){el("text",{x:NW/2,y:y0+i*15,"text-anchor":"middle"},gg).textContent=L;});
+   if(sub)el("text",{x:NW/2,y:y0+lines.length*15,"text-anchor":"middle","class":"sub"},gg).textContent=sub;
+   function on(){g.classList.add("gfocus");ng.querySelectorAll(".gn").forEach(function(x){x.classList.remove("on");});gg.classList.add("on");
+     GE.forEach(function(e){var hit=e.getAttribute("data-a")===c.id||e.getAttribute("data-b")===c.id;e.classList.toggle("on",hit);
+       if(hit){[e.getAttribute("data-a"),e.getAttribute("data-b")].forEach(function(id){ng.querySelector('[data-c="'+id+'"]').classList.add("on");});}});
+     var s=document.getElementById("tsel");s.value=c.id;fillTable();}
+   gg.setAttribute("data-c",c.id);gg.addEventListener("click",on);gg.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();on();}});});
+}
+
+/* ---------- Table ---------- */
+function fillTable(){var v=document.getElementById("tsel").value,tb=document.querySelector("#ttab tbody"),h="",cnt=0;
+ DATA.cols.forEach(function(c){if(v!=="all"&&v!==c.id)return;var rows=EDGES.filter(function(e){return colOf(e[0])===c.id;});if(!rows.length)return;
+   h+='<tr class="pg"><td colspan="3">'+esc(N[c.id].l)+', '+rows.length+(rows.length===1?' link':' links')+'</td></tr>';
+   rows.forEach(function(e){cnt++;var s=N[e[0]],t=N[e[1]];var path=pathOf(e[0]).slice(1);
+     h+='<tr><td>'+esc(path.slice(0,-1).join(" › ")||"Top of the page")+'</td><td><span class="ty">'+'<i style="background:'+TYPE[s.t].f+';border-color:'+TYPE[s.t].s+'"></i>'+TYPE[s.t].n+'</span><br>'+esc(s.l)+'</td><td>'+esc(t.depth===0?t.l:pageOf(e[1]).l+" › "+t.l)+'</td></tr>';});});
+ tb.innerHTML=h;document.getElementById("tcount").textContent=cnt+(cnt===1?" link":" links");}
+(function(){var s=document.getElementById("tsel");var o='<option value="all">All pages</option>';DATA.cols.forEach(function(c){o+='<option value="'+c.id+'">'+esc(N[c.id].l)+'</option>';});s.innerHTML=o;s.onchange=fillTable;})();
+
+/* ---------- Questions and text version ---------- */
+(function(){var h="";ORDER.forEach(function(id){var n=N[id];if(n.ask)h+='<li><b>'+esc(pathOf(id).join(" › "))+'</b><br>'+esc(n.ask)+'</li>';});document.getElementById("qs").innerHTML=h||"<li>No open questions.</li>";})();
+(function(){var out="";DATA.groups.forEach(function(g){g.cols.forEach(function(cid){var n=N[cid];
+  out+='<div class="ocol"><span class="eyebrow">'+esc(g.label)+'</span><h3>'+sw(n.t)+esc(n.l)+(n.ask?'<span class="qq">?</span>':'')+'</h3>';
+  if(n.d)out+='<p class="d">'+esc(n.d)+'</p>';
+  if(n.ask)out+='<p class="d"><b>Open question:</b> '+esc(n.ask)+'</p>';
+  out+=list(n.kids)+'</div>';});});
+ function list(ids){if(!ids.length)return "";var s="<ul>";ids.forEach(function(id){var n=N[id];
+   s+='<li><span class="k">'+TYPE[n.t].n+':</span> '+esc(n.l)+(n.later?'<span class="lt">later</span>':'')+(n.ask?'<span class="qq">?</span>':'');
+   if(n.d)s+=' <span class="k">'+esc(n.d)+'</span>';
+   if(n.note)s+=' <span class="k">Note: '+esc(n.note)+'</span>';
+   if(n.to.length)s+=' <span class="to">Leads to '+n.to.map(function(t){var x=N[t];return esc(x.depth===0?x.l:pageOf(t).l+" › "+x.l);}).join(", ")+'</span>';
+   s+=list(n.kids)+'</li>';});return s+"</ul>";}
+ document.getElementById("outline").innerHTML=out;})();
+
+function start(){layout();navGraph();fillTable();renderPanel(null);
+ var pre=DATA.order.indexOf("home")>=0?"home":DATA.order[0];select(pre,false);
+ var bx=BOX[pre],r=svg.getBoundingClientRect();V.k=r.width<600?.7:.8;V.x=Math.min(40,r.width*.35-bx.x*V.k);var th=document.querySelector(".tools").getBoundingClientRect().height;V.y=th+24-(bx.y-110)*V.k;apply();}
+if(document.fonts&&document.fonts.ready){var done=false;document.fonts.ready.then(function(){if(!done){done=true;start();}});setTimeout(function(){if(!done){done=true;start();}},2500);}else start();
+})();
+</script>
+</body>
+</html>
